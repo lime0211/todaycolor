@@ -1,9 +1,0 @@
-<!doctype html><meta charset="utf-8"><pre id="o">running</pre><script type="module">
-import * as N from "./logic.js";
-const data=await (await fetch("data/StyleData.json")).json(), zodiac=await (await fetch("data/Zodiac.json")).json();
-const out=[]; const start=N.julianDay({y:2026,m:12,d:18});
-for (const me of [null,"wood","earth","metal","water"]) { const m=[];const last={};let gap=1e9;
- for(let i=0;i<365;i++){const r=N.recommend(data,N.fromJulianDay(start+i),{myElement:me,sign:"leo",zodiac});const k=r.mainColor.name;if(k in last)gap=Math.min(gap,i-last[k]);last[k]=i;m.push(k);}
- out.push(`오행=${me??"없음"} 1년 메인 ${new Set(m).size}색, 같은색 최소간격 ${gap===1e9?"1년내 없음":gap+"일"}`);}
-document.getElementById("o").textContent=out.join("\n");
-</script>
