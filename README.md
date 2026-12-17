@@ -1,7 +1,8 @@
 # 오늘컬러 웹앱 (PWA)
 
 앱스토어 없이 링크 하나로 쓰는 버전입니다. 광고와 결제는 없습니다.
-추천 결과는 iOS 앱과 똑같습니다 (`../web-test/verify.html`로 2,200건 일치 확인).
+> ⚠️ 2026-12-17부터 **웹 버전이 iOS 앱보다 앞서 있습니다.** 색 반복 줄이기(오행별 순번, 비슷한 색 띄우기)와
+> 색 271개로 확장이 웹에만 들어가 있어 iOS 앱과 추천 결과가 다릅니다. (그 전까지는 `../web-test/verify.html`로 2,200건 일치 확인)
 
 ## 이 폴더만 올리면 됩니다
 ```
@@ -9,7 +10,7 @@ web/
 ├── index.html            화면 뼈대
 ├── styles.css            디자인 (라이트/다크 모드)
 ├── app.js                화면 동작, 저장
-├── logic.js              추천 로직 (iOS DailyStyleKit과 동일)
+├── logic.js              추천 로직 (iOS DailyStyleKit 기반 + 색 반복 줄이기)
 ├── data/StyleData.json   색·옷·문구 데이터
 ├── manifest.webmanifest  홈 화면 앱 설정
 ├── sw.js                 오프라인 실행
@@ -56,7 +57,8 @@ web/
    새 버전을 감지해 **자동으로 한 번 새로고침**됩니다.
 
 ### 데이터(색·옷·문구)를 고쳤다면
-iOS 앱과 웹이 같은 데이터를 쓰도록 원본에서 복사합니다.
+⚠️ 지금은 웹의 `StyleData.json`이 원본(iOS)보다 색이 많습니다. 아래처럼 원본에서 복사하면 늘린 색이 사라지니,
+iOS 쪽에 먼저 같은 색을 넣은 뒤에 복사하세요.
 ```bash
 cp DailyStyleKit/Sources/DailyStyleKit/Resources/StyleData.json web/data/StyleData.json
 ```

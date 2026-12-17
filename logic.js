@@ -1,6 +1,7 @@
-// 오늘컬러 추천 로직 — iOS DailyStyleKit(Swift)을 그대로 옮긴 것.
-// 같은 날짜·같은 입력이면 iOS 앱과 똑같은 결과가 나오도록
+// 오늘컬러 추천 로직 — iOS DailyStyleKit(Swift)을 옮긴 것.
 // 난수(SplitMix64), 해시(FNV-1a), Swift의 shuffle/randomElement 알고리즘까지 맞췄다.
+// ⚠️ 2026-12-17부터 웹 버전만 색 반복 줄이기(luckyOrdinal, spreadOrder, 포인트 컬러 후보 확대)가
+//    들어가 있어 iOS 앱과 메인·포인트 컬러, 소품·문구가 다를 수 있다.
 // 64비트 연산은 BigInt로 처리한다.
 
 const MASK64 = (1n << 64n) - 1n;
@@ -79,10 +80,20 @@ export function ganjiOf(ymd) {
   };
 }
 
-/** 같은 천간 오행 날끼리의 순번 (10일마다 2씩 증가) */
-function elementDayOrdinal(ymd) {
+/**
+ * 행운 오행(lucky)이 같은 날끼리 매긴 순번 — 그 오행이 나오는 날마다 정확히 1씩 증가.
+ * 예전에는 생일 모드에서 날짜(JDN)를 그대로 써서, 천간 주기(10일)와 색 개수(20개)가 맞물려
+ * 한 오행에서 20색 중 4~8색만 계속 돌았다. 이 순번을 쓰면 20번 나올 동안 같은 색이 없다.
+ * 생일이 없을 때(오늘 일진 모드)는 예전 elementDayOrdinal과 같은 값이다.
+ */
+function luckyOrdinal(ymd, myElement, lucky) {
   const n = julianDay(ymd) + 49;
-  return Math.floor(n / 10) * 2 + ((n % 10) % 2);
+  const stems = [...Array(10).keys()].filter((s) => {
+    const today = ELEMENTS[Math.floor(s / 2)];
+    return (myElement ? relation(today, myElement).balance : today) === lucky;
+  });
+  const r = ((n % 10) + 10) % 10;
+  return Math.floor(n / 10) * stems.length + stems.filter((s) => s < r).length;
 }
 
 function seasonOf({ m }) {
@@ -148,10 +159,49 @@ function randomElement(list, rng) {
   return list.length ? list[rng.below(list.length)] : undefined;
 }
 
-/** 섞인 순서대로 한 바퀴씩 도는 선택기 (iOS Rotation.pick) */
-function rotationPick(list, ordinal, salt, reroll = 0) {
+// ───────── 색 거리 (비슷한 색이 연달아 나오지 않게) ─────────
+function hexToLab(hex) {
+  const v = parseInt(hex.replace("#", ""), 16);
+  const lin = (c) => { c /= 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const [r, g, b] = [(v >> 16) & 255, (v >> 8) & 255, v & 255].map(lin);
+  const f = (t) => (t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 * t + 16) / 116);
+  const x = f((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047);
+  const y = f(0.2126 * r + 0.7152 * g + 0.0722 * b);
+  const z = f((0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
+  return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
+}
+const labDist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+/**
+ * 섞은 순서를 바탕으로, 바로 앞의 색(그리고 그 앞 두 색)과 최대한 다른 색이 다음에 오도록 다시 줄 세운다.
+ * 같은 오행이 이틀 연속 나와도 '초록 → 포레스트 그린'처럼 비슷한 색이 붙지 않게 하기 위함.
+ */
+const spreadCache = new Map();
+function spreadOrder(list, base) {
+  const key = base.join(",") + "|" + list.map((c) => c.hex).join(",");
+  if (spreadCache.has(key)) return spreadCache.get(key);
+  const lab = list.map((c) => hexToLab(c.hex));
+  const order = [base[0]];
+  const left = base.slice(1);
+  while (left.length) {
+    const recent = order.slice(-3).reverse(); // 가장 최근 것이 앞
+    let best = 0, bestScore = -1;
+    left.forEach((k, j) => {
+      // 최근 색일수록 엄격하게: 어제 색과의 거리가 가장 중요
+      const score = Math.min(...recent.map((r, ri) => labDist(lab[k], lab[r]) * (1 + ri * 0.5)));
+      if (score > bestScore) { bestScore = score; best = j; }
+    });
+    order.push(left.splice(best, 1)[0]);
+  }
+  spreadCache.set(key, order);
+  return order;
+}
+
+/** 섞인 순서대로 한 바퀴씩 도는 선택기 (iOS Rotation.pick). spread면 비슷한 색이 붙지 않게 줄 세움 */
+function rotationPick(list, ordinal, salt, reroll = 0, spread = false) {
   const n = list.length;
-  const order = shuffled([...Array(n).keys()], new SeededRandom(fnv1a(salt) ^ BigInt(n)));
+  let order = shuffled([...Array(n).keys()], new SeededRandom(fnv1a(salt) ^ BigInt(n)));
+  if (spread && list.every((c) => c && c.hex)) order = spreadOrder(list, order);
   const index = ordinal + reroll * Math.max(1, Math.floor(n / 4));
   return list[order[((index % n) + n) % n]];
 }
@@ -217,23 +267,21 @@ export function recommend(data, ymd, { myElement = null, reroll = 0, userKey = "
   const ganji = ganjiOf(ymd);
   const day = julianDay(ymd);
 
-  let lucky, lo;
-  if (myElement) {
-    lucky = relation(ganji.element, myElement).balance;
-    lo = day; // 보완 오행은 여러 일진에서 같은 값이 나올 수 있어 날짜 순번 사용
-  } else {
-    lucky = ganji.element;
-    lo = elementDayOrdinal(ymd);
-  }
+  const lucky = myElement ? relation(ganji.element, myElement).balance : ganji.element;
+  const lo = luckyOrdinal(ymd, myElement, lucky); // 이 오행이 나온 날의 순번
   const d = day;
-  const pick = (list, ord, key) => rotationPick(list, ord, `${key}|${userKey}`, reroll);
+  const pick = (list, ord, key, spread = false) => rotationPick(list, ord, `${key}|${userKey}`, reroll, spread);
   const colorOf = (e) => data.colors[e].map((c) => ({ ...c, element: e }));
 
-  const main = pick(colorOf(lucky), lo, `color.${lucky}`);
+  const main = pick(colorOf(lucky), lo, `color.${lucky}`, true);
+  // 포인트 컬러: 메인을 생해 주는 오행의 색. 포인트 오행은 메인 오행에 따라 정해지므로 같은 순번(lo)을 쓴다.
+  // 별자리가 있으면 별자리 행운의 색(3개)도 후보에 섞는다 — 예전처럼 3개만 돌면 사흘마다 같은 색이 나왔다.
   const accentEl = generatedBy(lucky);
-  const accent = sign && zodiac
-    ? { ...pick(zodiac.signs[sign].colors, d, `accent.zodiac.${sign}`), zodiac: sign }
-    : pick(colorOf(accentEl), d, `accent.${accentEl}`);
+  const zodiacColors = sign && zodiac ? zodiac.signs[sign].colors.map((c) => ({ ...c, zodiac: sign })) : [];
+  const accentPool = [...zodiacColors, ...colorOf(accentEl).filter((c) => !zodiacColors.some((z) => z.name === c.name))];
+  const accentKey = sign && zodiac ? `accent.${accentEl}.${sign}` : `accent.${accentEl}`;
+  let accent = pick(accentPool, lo, accentKey, true);
+  if (accent.name === main.name) accent = pick(accentPool, lo + 1, accentKey, true); // 메인과 같은 색이면 다음 색
 
   // 코디: 메인 컬러 1벌 + 무채색 + 포인트 컬러 소품
   const season = seasonOf(ymd);
