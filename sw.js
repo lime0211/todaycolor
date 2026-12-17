@@ -2,7 +2,7 @@
 // 저장해 둔 파일로 바로 열고, 뒤에서 최신 파일을 받아 둔다.
 // ⚠️ 파일을 고쳐서 다시 올릴 때마다 VERSION을 올릴 것 — 이 숫자가 바뀌어야
 //    열려 있는 앱이 새 버전을 감지하고 자동으로 새로고침한다 (app.js 참고).
-const VERSION = "v4";
+const VERSION = "v5";
 const CACHE = `todaycolor-${VERSION}`;
 const FILES = [
   "./",
